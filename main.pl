@@ -1,4 +1,3 @@
-
 :-dynamic posicao/3.
 :-dynamic memory/3.
 :-dynamic visitado/2.
@@ -261,7 +260,6 @@ show_mem(_,0) :- energia(E), pontuacao(P), write('E: '), write(E), write('   P: 
 %% executa_acao/1 chamado pelo Python.
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-%% Anota no mapa em todas as adjacencias se tem brisa, palmas ou passos
 
 casa_frente(X, Y, norte, X, FY) :- FY is Y + 1.
 casa_frente(X, Y, sul, X, FY) :- FY is Y - 1.
@@ -269,10 +267,10 @@ casa_frente(X, Y, leste, FX, Y) :- FX is X + 1.
 casa_frente(X, Y, oeste, FX, Y) :- FX is X - 1.
 
 % Antes o tamanho 12 era fixo; agora usa map_size/2
-olhando_para_parede(X, Y, Dir) :- casa_frente(X, Y, Dir, Fx, Fy), \+ dentro(Fx, Fy).
+olhando_para_parede(X, Y, Dir) :- casa_frente(X, Y, Dir, Fx, Fy), not(dentro(Fx, Fy)).
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%  Geometria 
+%%  Geometria
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 dentro(X, Y) :- map_size(MX, MY), X >= 1, X =< MX, Y >= 1, Y =< MY.
@@ -289,7 +287,7 @@ dir_direita(oeste, norte).
 dir_esquerda(D2, D) :- dir_direita(D, D2).
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%  Base de conhecimento do agente 
+%%  Base de conhecimento do agente
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 :- dynamic obs/3, inimigo_em/3, teleporte_em/2, reflexo_em/2, ultimo/4,
@@ -312,35 +310,44 @@ sensor(inimigo, passos).
 sensor(teleporte, palmas).
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%  Sensores  
+%%  Sensores
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 sentir(L) :- observacoes(L).
 percepcao_local(L) :- posicao(X, Y, _), tile(X, Y, Z), findall(P, observacao_loc(P, [Z]), L).
-local(P) :- percepcao_local(L), memberchk(P, L).
+local(P) :- percepcao_local(L), member(P, L).
 
 % Guarda o que foi sentido na casa e lembra onde viu um item de energia (reflexo)
-perceber :- posicao(X, Y, _),
-    ( obs(X, Y, _) -> true ; sentir(L), assertz(obs(X, Y, L)) ),
-    ( local(reflexo), \+ reflexo_em(X, Y) -> assertz(reflexo_em(X, Y)) ; true ).
+perceber :- anota_obs, anota_reflexo.
+
+anota_obs :- posicao(X, Y, _), obs(X, Y, _), !.
+anota_obs :- posicao(X, Y, _), sentir(L), assertz(obs(X, Y, L)).
+
+anota_reflexo :- local(reflexo), posicao(X, Y, _), not(reflexo_em(X, Y)), assertz(reflexo_em(X, Y)), !.
+anota_reflexo.
 
 % Perdeu energia sem ter um inimigo conhecido aqui -> existe um inimigo nesta casa
-detecta_dano :- posicao(X, Y, _), energia(E),
-    ( energia_ant(EA), E < EA, \+ inimigo_em(X, Y, _) ->
-        Dano is EA - E, ( Dano < 50 -> Max = 50 ; Max = 80 ),
-        assertz(inimigo_em(X, Y, Max))
-    ; true ),
-    retractall(energia_ant(_)), assertz(energia_ant(E)).
+detecta_dano :- posicao(X, Y, _), energia(E), energia_ant(EA), E < EA,
+    not(inimigo_em(X, Y, _)),
+    Dano is EA - E, dano_para_max(Dano, Max),
+    assertz(inimigo_em(X, Y, Max)),
+    guarda_energia(E), !.
+detecta_dano :- energia(E), guarda_energia(E).
+
+guarda_energia(E) :- retractall(energia_ant(_)), assertz(energia_ant(E)).
+
+dano_para_max(Dano, 50) :- Dano < 50, !.
+dano_para_max(_, 80).
 
 % Andou para (FX,FY) mas "acordou" em outro lugar -> (FX,FY) e um teletransportador
 detecta_teleporte :-
-    ( ultimo(X, Y, D, andar), casa_frente(X, Y, D, FX, FY), dentro(FX, FY),
-      posicao(PX, PY, _), PX-PY \== FX-FY, \+ teleporte_em(FX, FY)
-    -> assertz(teleporte_em(FX, FY))
-    ;  true ).
+    ultimo(X, Y, D, andar), casa_frente(X, Y, D, FX, FY), dentro(FX, FY),
+    posicao(PX, PY, _), PX-PY \== FX-FY, not(teleporte_em(FX, FY)),
+    assertz(teleporte_em(FX, FY)), !.
+detecta_teleporte.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%%  Inferencia 
+%%  Inferencia
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 conhecida(X, Y) :- obs(X, Y, _).
 
@@ -353,35 +360,40 @@ perigo_conhecido(teleporte, X, Y) :- teleporte_em(X, Y).
 
 % (X,Y) com certeza NAO tem o perigo que causa o sensor S
 % se alguma vizinha visitada NAO sentiu S
-sem(S, X, Y) :- vizinho(X, Y, A, B), obs(A, B, L), \+ memberchk(S, L), !.
+sem(S, X, Y) :- vizinho(X, Y, A, B), obs(A, B, L), not(member(S, L)), !.
 
 % (X,Y) pode ser a causa do sensor do perigo H
 candidato(H, X, Y) :- perigo_conhecido(H, X, Y), !.
-candidato(H, X, Y) :- sensor(H, S), \+ conhecida(X, Y), \+ bloqueada(X, Y), \+ sem(S, X, Y).
+candidato(H, X, Y) :- sensor(H, S), not(conhecida(X, Y)), not(bloqueada(X, Y)), not(sem(S, X, Y)).
 
 % Perigo H CERTO em (X,Y): ja foi descoberto, ou uma vizinha sentiu o sensor
 % de H e (X,Y) e a UNICA candidata (generaliza o antigo poco_certo)
 certo(H, X, Y) :- perigo_conhecido(H, X, Y), !.
-certo(H, X, Y) :- sensor(H, S), vizinho(X, Y, A, B), obs(A, B, L), memberchk(S, L),
+certo(H, X, Y) :- sensor(H, S), vizinho(X, Y, A, B), obs(A, B, L), member(S, L),
     findall(C-D, (vizinho(A, B, C, D), candidato(H, C, D)), [X-Y]), !.
 
 % o sensor de H sentido em (A,B) ja e explicado por um perigo certo
 explicada(H, A, B) :- vizinho(A, B, C, D), certo(H, C, D), !.
 
 % risco = quantos sensores de H "nao explicados" apontam para (X,Y)
-risco(H, X, Y, R) :- sensor(H, S), aggregate_all(count,
-    (vizinho(X, Y, A, B), obs(A, B, L), memberchk(S, L), \+ explicada(H, A, B)), R).
+% (sort remove repeticoes, garantindo que cada vizinha conta uma vez)
+risco(H, X, Y, R) :- sensor(H, S),
+    findall(A-B, (vizinho(X, Y, A, B), obs(A, B, L), member(S, L), not(explicada(H, A, B))), Vs),
+    sort(Vs, Us), length(Us, R).
 
-segura(X, Y) :- conhecida(X, Y), !, \+ bloqueada(X, Y).
+segura(X, Y) :- conhecida(X, Y), !, not(bloqueada(X, Y)).
 segura(X, Y) :- sem(brisa, X, Y), sem(palmas, X, Y), sem(passos, X, Y).
 
 % nenhum perigo certo na casa
-livre(X, Y) :- \+ certo(poco, X, Y), \+ certo(inimigo, X, Y), \+ certo(teleporte, X, Y).
+livre(X, Y) :- not(certo(poco, X, Y)), not(certo(inimigo, X, Y)), not(certo(teleporte, X, Y)).
 
 % casas ainda nao visitadas, vizinhas de uma visitada
-fronteira(X, Y) :- map_size(MX, MY), between(1, MX, X), between(1, MY, Y),
-    \+ conhecida(X, Y), \+ bloqueada(X, Y),
-    once((vizinho(X, Y, A, B), conhecida(A, B))).
+% (sort remove repeticoes e mantem a ordem por X e depois por Y)
+fronteiras(L) :-
+    findall(X-Y, (conhecida(A, B), vizinho(A, B, X, Y),
+                  not(conhecida(X, Y)), not(bloqueada(X, Y))), L0),
+    sort(L0, L).
+fronteira(X, Y) :- fronteiras(L), member(X-Y, L).
 
 % energia suficiente para sobreviver ao pior inimigo
 aguenta_inimigo :- energia(E), dano_maximo(M), E > M.
@@ -390,8 +402,8 @@ aguenta_inimigo :- energia(E), dano_maximo(M), E > M.
 %%  Escolha de alvos (do mais seguro ao mais arriscado)
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-% fica so com os alvos de menor risco
-menores(Ps, L) :- Ps \== [], keysort(Ps, [Min-_|_]), findall(P, member(Min-P, Ps), L).
+% fica so com os alvos de menor risco (sort ordena pela chave R)
+menores(Ps, L) :- Ps \== [], sort(Ps, [Min-_|_]), findall(P, member(Min-P, Ps), L).
 
 % 1) sem nenhum perigo possivel
 alvos_seguros(L) :- findall(X-Y, (fronteira(X, Y), segura(X, Y)), L), L \== [].
@@ -413,9 +425,13 @@ alvos_inimigo(L) :-
 % 4) talvez teletransporte: leva para um lugar aleatorio (ultimo recurso)
 alvos_teleporte(L) :-
     findall(R-(X-Y), (fronteira(X, Y), livre(X, Y), risco(poco, X, Y, 0),
-                      ( aguenta_inimigo -> true ; risco(inimigo, X, Y, 0) ),
+                      inimigo_ok(X, Y),
                       risco(teleporte, X, Y, R)), Ps),
     menores(Ps, L).
+
+% se aguenta o dano de um inimigo, nao precisa excluir a possibilidade dele
+inimigo_ok(_, _) :- aguenta_inimigo, !.
+inimigo_ok(X, Y) :- risco(inimigo, X, Y, 0).
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%  Planejamento (BFS so pelo mapa conhecido)
@@ -424,15 +440,18 @@ alvos_teleporte(L) :-
 caminho(Alvos, Caminho) :- posicao(X, Y, _),
     bfs([[X-Y]], [X-Y], Alvos, Rev), reverse(Rev, Caminho).
 
-bfs([[P|Ps]|_], _, Alvos, [P|Ps]) :- memberchk(P, Alvos), !.
+bfs([[P|Ps]|_], _, Alvos, [P|Ps]) :- member(P, Alvos), !.
 bfs([[X-Y|Ps]|Fila], Vis, Alvos, Cam) :-
     findall([NX-NY, X-Y|Ps],
-        ( vizinho(X, Y, NX, NY), \+ memberchk(NX-NY, Vis),
-          ( memberchk(NX-NY, Alvos) -> true ; passavel(NX, NY) ) ), Novos),
+        ( vizinho(X, Y, NX, NY), not(member(NX-NY, Vis)), alcancavel(NX-NY, Alvos) ), Novos),
     findall(N, member([N|_], Novos), Ns), append(Vis, Ns, Vis2),
     append(Fila, Novos, Fila2), bfs(Fila2, Vis2, Alvos, Cam).
 
-passavel(X, Y) :- conhecida(X, Y), \+ bloqueada(X, Y).
+% a casa e um alvo ou e uma casa conhecida e passavel
+alcancavel(N, Alvos) :- member(N, Alvos), !.
+alcancavel(NX-NY, _) :- passavel(NX, NY).
+
+passavel(X, Y) :- conhecida(X, Y), not(bloqueada(X, Y)).
 
 primeiro_passo([_, NX-NY|_], Acao) :- posicao(X, Y, D),
     casa_frente(X, Y, ND, NX, NY), !, virar_para(D, ND, Acao).
@@ -460,23 +479,33 @@ decide(A)     :- alvos_seguros(L), ir_para(L, A), !.
 decide(A)     :- alvos_poco(L), ir_para(L, A), !.
 decide(A)     :- alvos_inimigo(L), aguenta_inimigo, ir_para(L, A), !.
 % energia baixa para arriscar um inimigo: recarrega num item de energia conhecido
-decide(pegar) :- alvos_inimigo(_), \+ aguenta_inimigo, local(reflexo), !.
-decide(A)     :- alvos_inimigo(_), \+ aguenta_inimigo,
+decide(pegar) :- alvos_inimigo(_), not(aguenta_inimigo), local(reflexo), !.
+decide(A)     :- alvos_inimigo(_), not(aguenta_inimigo),
                  findall(X-Y, reflexo_em(X, Y), Us), Us \== [], ir_para(Us, A), !.
 decide(A)     :- alvos_teleporte(L), ir_para(L, A), !.
 decide(A)     :- posicao(X, Y, _), X-Y \== 1-1, ir_para([1-1], A), !.
 decide(sair).
 
-conta(A) :-
-    ( A == pegar, local(brilho) ->
-        retract(n_ouro(O)), O1 is O+1, assertz(n_ouro(O1)) ; true ),
-    ( A == pegar, local(reflexo), posicao(X, Y, _) ->
-        retractall(reflexo_em(X, Y)) ; true ),
-    retract(n_acoes(N)), N1 is N+1, assertz(n_acoes(N1)).
+conta(A) :- conta_ouro(A), conta_reflexo(A), conta_acao.
 
-sair :- ( fim_de_jogo -> true ; assertz(fim_de_jogo), relatorio ).
+conta_ouro(A) :- A == pegar, local(brilho),
+    retract(n_ouro(O)), O1 is O + 1, assertz(n_ouro(O1)), !.
+conta_ouro(_).
+
+conta_reflexo(A) :- A == pegar, local(reflexo), posicao(X, Y, _),
+    retractall(reflexo_em(X, Y)), !.
+conta_reflexo(_).
+
+conta_acao :- retract(n_acoes(N)), N1 is N + 1, assertz(n_acoes(N1)).
+
+sair :- fim_de_jogo, !.
+sair :- assertz(fim_de_jogo), relatorio.
+
 relatorio :- pontuacao(P), energia(E), n_ouro(O), n_acoes(N),
-    format("FIM | pontuacao=~w ouro=~w energia=~w acoes=~w~n", [P, O, E, N]).
+    write('FIM | pontuacao='), write(P),
+    write(' ouro='), write(O),
+    write(' energia='), write(E),
+    write(' acoes='), write(N), nl.
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%  Ciclo percepcao -> decisao -> acao (chamado pelo Python)
