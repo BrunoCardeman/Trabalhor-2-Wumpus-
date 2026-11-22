@@ -237,24 +237,6 @@ show_mem(X,Y) :- Y >= 1, map_size(MAX_X,_), X =< MAX_X, show_mem_position(X,Y), 
 show_mem(X,Y) :- Y >= 1, map_size(X,_),YY is Y - 1, write(Y), nl, show_mem(1, YY),!.
 show_mem(_,0) :- energia(E), pontuacao(P), write('E: '), write(E), write('   P: '), write(P),!.
 
-
-
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-%apagar esta linha - apenas para demonstracao aleatoria
-%executa_acao(X) :- L=['virar_esquerda','virar_direita','andar','pegar'],random_between(1,4,I), nth1(I, L, X),!.
-
-%apagar linhas abaixo... sao exemplos de resposta
-%executa_acao(andar) :- posicao(PX, _, oeste), PX > 1, X = andar,!.
-%executa_acao(andar) :- posicao(PX, _, leste), PX < 3, X = andar,!.
-%executa_acao(pegar) :- posicao(PX, PY,_), tem_ouro(PX, PY), !.
-%executa_acao(voltar) :- peguei_todos_ouros,!.
-
-%executa_acao(pegar) :- posicao(X, Y, _), memory(X, Y, Lista), member(brilho, Lista).
-%executa_acao(pegar) :- posicao(X, Y, _), memory(X, Y, Lista), member(reflexo, Lista), energia(E), E < 100.
-%executa_acao(andar) :- posicao(X, Y, Dir), memory(X, Y, Lista), \+ tem_perigo(Lista), \+ olhando_para_parede(X, Y, Dir), casa_frente(X, Y, Dir, Fx, Fy), \+ visitado(Fx, Fy).
-%executa_acao(andar) :- posicao(X, Y, Dir), memory(X, Y, Lista), \+ tem_perigo(Lista), \+ olhando_para_parede(X, Y, Dir), casa_frente(X, Y, Dir, Fx, Fy), visitado(Fx, Fy).
-
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %% LOGICA DO AGENTE
 %% executa_acao/1 chamado pelo Python.
@@ -266,7 +248,6 @@ casa_frente(X, Y, sul, X, FY) :- FY is Y - 1.
 casa_frente(X, Y, leste, FX, Y) :- FX is X + 1.
 casa_frente(X, Y, oeste, FX, Y) :- FX is X - 1.
 
-% Antes o tamanho 12 era fixo; agora usa map_size/2
 olhando_para_parede(X, Y, Dir) :- casa_frente(X, Y, Dir, Fx, Fy), not(dentro(Fx, Fy)).
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -300,7 +281,7 @@ reset_agente :- retractall(obs(_,_,_)), retractall(inimigo_em(_,_,_)),
     assertz(n_acoes(0)), assertz(n_ouro(0)).
 :- reset_agente.
 
-% Conhecimento do enunciado: o mapa tem 3 ouros e o maior dano de um inimigo e 80
+% Seta a quantidade de ouro e o dano maximo que pode ser dado por um inimigo
 total_ouros(3).
 dano_maximo(80).
 
@@ -358,8 +339,8 @@ bloqueada(X, Y) :- teleporte_em(X, Y).
 perigo_conhecido(inimigo, X, Y)   :- inimigo_em(X, Y, _).
 perigo_conhecido(teleporte, X, Y) :- teleporte_em(X, Y).
 
-% (X,Y) com certeza NAO tem o perigo que causa o sensor S
-% se alguma vizinha visitada NAO sentiu S
+% (X,Y) com certeza nao tem o perigo que causa o sensor S
+% se alguma vizinha visitada nao sentiu S
 sem(S, X, Y) :- vizinho(X, Y, A, B), obs(A, B, L), not(member(S, L)), !.
 
 % (X,Y) pode ser a causa do sensor do perigo H
