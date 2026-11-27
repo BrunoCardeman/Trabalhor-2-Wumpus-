@@ -3,7 +3,6 @@ import pygame
 import sys, time, random
 from pyswip import Prolog, Functor, Variable, Query
 import os
-# deixa o Python achar os modulos do Trabalho 1 (lib.py, main.py, heuristica.py...)
 sys.path.insert(0, os.path.abspath("Trabalho 1 (Pokemon)"))
 import lib as lib_t1
 import main as estrela     
