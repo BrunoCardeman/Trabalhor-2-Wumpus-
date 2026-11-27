@@ -2,12 +2,16 @@
 import pygame
 import sys, time, random
 from pyswip import Prolog, Functor, Variable, Query
-
+import os
+# deixa o Python achar os modulos do Trabalho 1 (lib.py, main.py, heuristica.py...)
+sys.path.insert(0, os.path.abspath("Trabalho 1 (Pokemon)"))
+import lib as lib_t1
+import main as estrela     
 import pathlib
 current_path = str(pathlib.Path().resolve())
 
 elapsed_time = 0
-auto_play_tempo = 0.5
+auto_play_tempo = 0.1
 auto_play = True # desligar para controlar manualmente
 show_map = False
 
@@ -54,12 +58,35 @@ def decisao():
 
     return acao
 
-
 def exec_prolog(a):
     global last_action
     if a != "":
         list(prolog.query(a))
     last_action = a
+
+DIRECOES = {(0, 1): "norte", (0, -1): "sul", (1, 0): "leste", (-1, 0): "oeste"}
+DIREITA  = {"norte": "leste", "leste": "sul", "sul": "oeste", "oeste": "norte"}
+
+def mapa_conhecido():
+    livres = {(r["X"], r["Y"]) for r in prolog.query("passavel(X,Y)")}
+    lib_t1.num_cols, lib_t1.num_lins = size_x, size_y  
+    return ["".join("." if (x + 1, y + 1) in livres else "M" for x in range(size_x))
+            for y in range(size_y)]
+
+def acao_volta():
+    p = list(prolog.query("posicao(X,Y,D)"))[0]
+    x, y, d = p["X"], p["Y"], str(p["D"])
+    if (x, y) == (1, 1):
+        return "sair"                                  
+    m = mapa_conhecido()
+    r = estrela.busca_a_estrela(m, (x - 1, y - 1), (0, 0), [])   
+    if r is None or any(m[cy][cx] == "M" for cx, cy in r["celulas"]):
+        return "sair"                                   
+    nx, ny = r["celulas"][1]                           
+    alvo = DIRECOES[(nx - (x - 1), ny - (y - 1))]
+    if alvo == d:
+        return "andar"
+    return "virar_direita" if DIREITA[d] == alvo else "virar_esquerda"
 
 def update_prolog():
     global player_pos, mapa, energia, pontuacao,visitados, show_map
@@ -151,7 +178,6 @@ def update_prolog():
 
     #print(mapa)
     #print(player_pos)
-
 
 def load():
     global sys_font, clock, img_wall, img_grass, img_start, img_finish, img_path
@@ -261,12 +287,17 @@ def update(dt, screen):
     if (elapsed_time / 1000) > auto_play_tempo:
         
         if auto_play and player_pos[2] != 'morto':
-            exec_prolog(decisao())
+            fim = len(list(prolog.query("fim_de_jogo"))) > 0
+            if not fim and len(list(prolog.query("pegou_todos"))) > 0:
+                acao = acao_volta()                
+                if acao != "sair":
+                    list(prolog.query(f"conta({acao})"))  
+            else:
+                acao = decisao()                       
+            exec_prolog(acao)
             update_prolog()
-       
+
         elapsed_time = 0
-        
-    
 
 def key_pressed(event):
     

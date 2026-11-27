@@ -452,9 +452,11 @@ pegou_todos :- total_ouros(T), n_ouro(T).
 
 decide(pegar) :- local(brilho), !.
 decide(pegar) :- local(reflexo), energia(E), E =< 50, !.
+
 % ja tem os 3 ouros: volta para a origem e encerra
 decide(sair)  :- pegou_todos, posicao(1, 1, _), !.
 decide(A)     :- pegou_todos, ir_para([1-1], A), !.
+
 % exploracao, do menor para o maior risco
 decide(A)     :- alvos_seguros(L), ir_para(L, A), !.
 decide(A)     :- alvos_poco(L), ir_para(L, A), !.
@@ -464,6 +466,7 @@ decide(pegar) :- alvos_inimigo(_), not(aguenta_inimigo), local(reflexo), !.
 decide(A)     :- alvos_inimigo(_), not(aguenta_inimigo),
                  findall(X-Y, reflexo_em(X, Y), Us), Us \== [], ir_para(Us, A), !.
 decide(A)     :- alvos_teleporte(L), ir_para(L, A), !.
+
 decide(A)     :- posicao(X, Y, _), X-Y \== 1-1, ir_para([1-1], A), !.
 decide(sair).
 
